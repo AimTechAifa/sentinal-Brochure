@@ -1,0 +1,533 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sentinel — Release Command Center</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
+<script src="https://unpkg.com/lucide@latest"></script>
+<script>
+tailwind.config = {
+  theme: {
+    extend: {
+      fontFamily: { sans: ['Inter', 'sans-serif'] },
+      colors: {
+        brand: {
+          50: '#eff6ff', 100: '#dbeafe', 200: '#bfdbfe', 300: '#93c5fd',
+          400: '#60a5fa', 500: '#3b82f6', 600: '#2563eb', 700: '#1d4ed8',
+          800: '#1e40af', 900: '#1e3a8a', 950: '#0f1d3d'
+        }
+      }
+    }
+  }
+}
+</script>
+<style>
+  html, body { margin: 0; padding: 0; overflow: hidden; height: 100%; font-family: 'Inter', sans-serif; }
+
+  .slide { 
+    position: absolute; inset: 0; 
+    display: flex; align-items: center; justify-content: center;
+    opacity: 0; transform: translateX(60px); 
+    transition: opacity 0.5s cubic-bezier(0.4,0,0.2,1), transform 0.5s cubic-bezier(0.4,0,0.2,1);
+    pointer-events: none; 
+    padding: 60px 80px;
+  }
+  .slide.active { opacity: 1; transform: translateX(0); pointer-events: auto; }
+  .slide.exit-left { opacity: 0; transform: translateX(-60px); }
+
+  .stat-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  @media (max-width: 900px) { .stat-grid { grid-template-columns: repeat(2, 1fr); } .slide { padding: 40px 24px; } }
+
+  .feature-row { display: grid; grid-template-columns: 180px 100px 1fr; gap: 16px; align-items: center; padding: 10px 16px; border-radius: 10px; }
+  .feature-row:nth-child(odd) { background: rgba(255,255,255,0.04); }
+  @media (max-width: 768px) { .feature-row { grid-template-columns: 1fr; gap: 4px; } }
+
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: rgba(255,255,255,0.2); cursor: pointer; transition: all 0.3s; }
+  .dot.active { background: #2563eb; transform: scale(1.4); box-shadow: 0 0 10px rgba(37,99,235,0.5); }
+
+  .tag { display: inline-block; padding: 2px 10px; border-radius: 9999px; font-size: 11px; font-weight: 600; letter-spacing: 0.05em; }
+
+  .glow { position: absolute; border-radius: 50%; filter: blur(100px); pointer-events: none; }
+
+  .nav-btn { 
+    position: fixed; top: 50%; transform: translateY(-50%); z-index: 50;
+    width: 44px; height: 44px; border-radius: 50%; 
+    background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.1);
+    color: rgba(255,255,255,0.5); cursor: pointer; 
+    display: flex; align-items: center; justify-content: center;
+    transition: all 0.3s; backdrop-filter: blur(8px);
+  }
+  .nav-btn:hover { background: rgba(37,99,235,0.3); color: white; border-color: rgba(37,99,235,0.5); }
+  .nav-btn.prev { left: 20px; }
+  .nav-btn.next { right: 20px; }
+
+  .slide-num { position: fixed; bottom: 28px; right: 40px; z-index: 50; color: rgba(255,255,255,0.25); font-size: 13px; font-weight: 500; letter-spacing: 0.1em; }
+
+  .roadmap-done li { position: relative; padding-left: 28px; margin-bottom: 6px; color: rgba(255,255,255,0.8); font-size: 14px; }
+  .roadmap-done li::before { content: ''; position: absolute; left: 0; top: 6px; width: 16px; height: 16px; border-radius: 4px; background: #22c55e; }
+  .roadmap-done li::after { content: '✓'; position: absolute; left: 2px; top: 4px; font-size: 12px; color: white; font-weight: 700; }
+
+  .roadmap-later li { position: relative; padding-left: 28px; margin-bottom: 6px; color: rgba(255,255,255,0.45); font-size: 14px; }
+  .roadmap-later li::before { content: ''; position: absolute; left: 0; top: 6px; width: 16px; height: 16px; border-radius: 4px; border: 2px dashed rgba(255,255,255,0.2); }
+
+  .agent-card { 
+    background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08); 
+    border-radius: 14px; padding: 20px 24px; transition: all 0.3s;
+  }
+  .agent-card:hover { background: rgba(37,99,235,0.08); border-color: rgba(37,99,235,0.3); transform: translateY(-2px); }
+  .agent-card.live { border-color: rgba(34,197,94,0.3); background: rgba(34,197,94,0.04); }
+</style>
+</head>
+<body class="bg-brand-950 text-white">
+
+<div class="glow" style="width:600px;height:600px;background:rgba(37,99,235,0.06);top:-200px;right:-100px;"></div>
+<div class="glow" style="width:500px;height:500px;background:rgba(37,99,235,0.04);bottom:-200px;left:-100px;"></div>
+
+<button class="nav-btn prev" onclick="changeSlide(-1)"><i data-lucide="chevron-left" style="width:20px;height:20px;"></i></button>
+<button class="nav-btn next" onclick="changeSlide(1)"><i data-lucide="chevron-right" style="width:20px;height:20px;"></i></button>
+
+<div style="position:fixed;bottom:24px;left:50%;transform:translateX(-50%);z-index:50;display:flex;gap:8px;" id="dots"></div>
+<div class="slide-num" id="slideNum">01 / 08</div>
+
+<!-- SLIDE 1: TITLE -->
+<div class="slide active" data-slide="0">
+  <div class="text-center max-w-3xl">
+    <img src="https://z-cdn-media.chatglm.cn/files/25293b8d-9a4a-4896-9ddd-a0a3accc027c.png?auth_key=1882591019-7c323f7d63ec429586a497a89101f684-0-a08106f5884d933230a96d7b9231735c" alt="Sentinel Logo" class="mx-auto mb-8" style="height:120px;filter:drop-shadow(0 0 30px rgba(37,99,235,0.3));">
+    <h1 class="text-6xl md:text-8xl font-black tracking-tight mb-4" style="background:linear-gradient(to right,#ffffff,#93c5fd);-webkit-background-clip:text;-webkit-text-fill-color:transparent;">SENTINEL</h1>
+    <p class="text-lg md:text-xl font-medium tracking-widest uppercase mb-6" style="color:rgba(255,255,255,0.5);">Release Command Center</p>
+    <div class="flex items-center justify-center gap-3 mb-10">
+      <span class="text-sm font-semibold tracking-wider uppercase" style="color:rgba(255,255,255,0.35);">Plan</span>
+      <span style="color:rgba(255,255,255,0.15);">•</span>
+      <span class="text-sm font-semibold tracking-wider uppercase" style="color:rgba(255,255,255,0.35);">Coordinate</span>
+      <span style="color:rgba(255,255,255,0.15);">•</span>
+      <span class="text-sm font-semibold tracking-wider uppercase" style="color:rgba(255,255,255,0.35);">Deploy</span>
+      <span style="color:rgba(255,255,255,0.15);">•</span>
+      <span class="text-sm font-semibold tracking-wider uppercase" style="color:rgba(255,255,255,0.35);">Succeed</span>
+    </div>
+    <p class="text-sm" style="color:rgba(255,255,255,0.25);">Press → or click to advance</p>
+  </div>
+</div>
+
+<!-- SLIDE 2: PITCH -->
+<div class="slide" data-slide="1">
+  <div class="max-w-4xl">
+    <div class="flex items-center gap-3 mb-8">
+      <div class="w-10 h-10 rounded-xl bg-brand-600/20 flex items-center justify-center"><i data-lucide="megaphone" style="width:20px;height:20px;color:#2563eb;"></i></div>
+      <span class="tag bg-brand-600/20 text-brand-400">ONE-LINE PITCH</span>
+    </div>
+    <h2 class="text-3xl md:text-5xl font-bold leading-tight tracking-tight mb-8" style="line-height:1.2;">
+      One place to track every production change, 
+      <span style="background:linear-gradient(to right,#2563eb,#60a5fa);-webkit-background-clip:text;-webkit-text-fill-color:transparent;">spot conflicts before they block</span>, 
+      and get AI-assisted briefings.
+    </h2>
+    <p class="text-lg md:text-xl leading-relaxed" style="color:rgba(255,255,255,0.55);max-width:720px;">
+      Sentinel gives release managers a release command center — instead of chasing spreadsheets, calendars, and Slack threads.
+    </p>
+    <div class="mt-10 flex flex-wrap gap-3">
+      <span class="tag bg-white/5 text-white/60 border border-white/10">Risk Briefings</span>
+      <span class="tag bg-white/5 text-white/60 border border-white/10">Approvals</span>
+      <span class="tag bg-white/5 text-white/60 border border-white/10">Stakeholder Comms</span>
+      <span class="tag bg-white/5 text-white/60 border border-white/10">Environment Conflicts</span>
+      <span class="tag bg-white/5 text-white/60 border border-white/10">Release Tracking</span>
+    </div>
+  </div>
+</div>
+
+<!-- SLIDE 3: PROBLEM -->
+<div class="slide" data-slide="2">
+  <div class="max-w-5xl w-full">
+    <div class="flex items-center gap-3 mb-8">
+      <div class="w-10 h-10 rounded-xl bg-red-500/15 flex items-center justify-center"><i data-lucide="alert-triangle" style="width:20px;height:20px;color:#ef4444;"></i></div>
+      <span class="tag bg-red-500/15 text-red-400">THE PROBLEM</span>
+    </div>
+    <h2 class="text-3xl md:text-4xl font-bold tracking-tight mb-10">Before Sentinel vs After</h2>
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+      <div class="rounded-2xl p-6" style="background:rgba(239,68,68,0.05);border:1px solid rgba(239,68,68,0.15);">
+        <p class="text-sm font-bold uppercase tracking-wider text-red-400 mb-4">❌ Before</p>
+        <ul class="space-y-3 text-sm" style="color:rgba(255,255,255,0.6);">
+          <li class="flex gap-2"><span class="text-red-400 mt-0.5">•</span>80 releases tracked across spreadsheets</li>
+          <li class="flex gap-2"><span class="text-red-400 mt-0.5">•</span>504 environments, 80 bookings — no visibility</li>
+          <li class="flex gap-2"><span class="text-red-400 mt-0.5">•</span>52 conflict signals discovered too late</li>
+          <li class="flex gap-2"><span class="text-red-400 mt-0.5">•</span>31 risks scattered across emails</li>
+          <li class="flex gap-2"><span class="text-red-400 mt-0.5">•</span>7 config drifts between envs undetected</li>
+          <li class="flex gap-2"><span class="text-red-400 mt-0.5">•</span>27 approvals chasing sign-offs manually</li>
+          <li class="flex gap-2"><span class="text-red-400 mt-0.5">•</span>166 calendar events — nobody reads them</li>
+          <li class="flex gap-2"><span class="text-red-400 mt-0.5">•</span>Morning triage = 45 min of chaos</li>
+        </ul>
+      </div>
+      <div class="rounded-2xl p-6" style="background:rgba(34,197,94,0.05);border:1px solid rgba(34,197,94,0.15);">
+        <p class="text-sm font-bold uppercase tracking-wider text-green-400 mb-4">✓ After Sentinel</p>
+        <ul class="space-y-3 text-sm" style="color:rgba(255,255,255,0.6);">
+          <li class="flex gap-2"><span class="text-green-400 mt-0.5">•</span>Single dashboard — all 80 releases at a glance</li>
+          <li class="flex gap-2"><span class="text-green-400 mt-0.5">•</span>Env booking with conflict auto-detection</li>
+          <li class="flex gap-2"><span class="text-green-400 mt-0.5">•</span>Conflicts flagged before they block windows</li>
+          <li class="flex gap-2"><span class="text-green-400 mt-0.5">•</span>Risk heat map with AI scoring</li>
+          <li class="flex gap-2"><span class="text-green-400 mt-0.5">•</span>Drift monitoring catches env mismatches</li>
+          <li class="flex gap-2"><span class="text-green-400 mt-0.5">•</span>Approvals workflow with CAB integration</li>
+          <li class="flex gap-2"><span class="text-green-400 mt-0.5">•</span>Unified calendar with release context</li>
+          <li class="flex gap-2"><span class="text-green-400 mt-0.5">•</span>AI Morning Inbox — 2 min briefing</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- SLIDE 4: BY THE NUMBERS -->
+<div class="slide" data-slide="3">
+  <div class="max-w-5xl w-full">
+    <div class="flex items-center gap-3 mb-8">
+      <div class="w-10 h-10 rounded-xl bg-brand-600/20 flex items-center justify-center"><i data-lucide="bar-chart-3" style="width:20px;height:20px;color:#2563eb;"></i></div>
+      <span class="tag bg-brand-600/20 text-brand-400">BY THE NUMBERS</span>
+    </div>
+    <h2 class="text-3xl md:text-4xl font-bold tracking-tight mb-10">Verified on Real Data</h2>
+    <div class="stat-grid">
+      <div class="rounded-2xl p-5 text-center" style="background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.06);">
+        <p class="text-4xl font-black text-brand-400">80</p>
+        <p class="text-xs mt-1 uppercase tracking-wider" style="color:rgba(255,255,255,0.4);">Releases</p>
+      </div>
+      <div class="rounded-2xl p-5 text-center" style="background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.06);">
+        <p class="text-4xl font-black text-brand-400">84</p>
+        <p class="text-xs mt-1 uppercase tracking-wider" style="color:rgba(255,255,255,0.4);">Apps</p>
+      </div>
+      <div class="rounded-2xl p-5 text-center" style="background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.06);">
+        <p class="text-4xl font-black text-brand-400">100</p>
+        <p class="text-xs mt-1 uppercase tracking-wider" style="color:rgba(255,255,255,0.4);">Users</p>
+      </div>
+      <div class="rounded-2xl p-5 text-center" style="background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.06);">
+        <p class="text-4xl font-black text-brand-400">8</p>
+        <p class="text-xs mt-1 uppercase tracking-wider" style="color:rgba(255,255,255,0.4);">Departments</p>
+      </div>
+      <div class="rounded-2xl p-5 text-center" style="background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.06);">
+        <p class="text-4xl font-black text-amber-400">504</p>
+        <p class="text-xs mt-1 uppercase tracking-wider" style="color:rgba(255,255,255,0.4);">Environments</p>
+      </div>
+      <div class="rounded-2xl p-5 text-center" style="background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.06);">
+        <p class="text-4xl font-black text-amber-400">80</p>
+        <p class="text-xs mt-1 uppercase tracking-wider" style="color:rgba(255,255,255,0.4);">Bookings</p>
+      </div>
+      <div class="rounded-2xl p-5 text-center" style="background:rgba(239,68,68,0.06);border:1px solid rgba(239,68,68,0.12);">
+        <p class="text-4xl font-black text-red-400">52</p>
+        <p class="text-xs mt-1 uppercase tracking-wider" style="color:rgba(255,255,255,0.4);">Conflict Signals</p>
+      </div>
+      <div class="rounded-2xl p-5 text-center" style="background:rgba(239,68,68,0.06);border:1px solid rgba(239,68,68,0.12);">
+        <p class="text-4xl font-black text-red-400">31</p>
+        <p class="text-xs mt-1 uppercase tracking-wider" style="color:rgba(255,255,255,0.4);">Risks <span class="text-xs font-normal">(13 high+)</span></p>
+      </div>
+      <div class="rounded-2xl p-5 text-center" style="background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.06);">
+        <p class="text-4xl font-black text-brand-400">26</p>
+        <p class="text-xs mt-1 uppercase tracking-wider" style="color:rgba(255,255,255,0.4);">Dependencies</p>
+      </div>
+      <div class="rounded-2xl p-5 text-center" style="background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.06);">
+        <p class="text-4xl font-black text-brand-400">7</p>
+        <p class="text-xs mt-1 uppercase tracking-wider" style="color:rgba(255,255,255,0.4);">Drifts</p>
+      </div>
+      <div class="rounded-2xl p-5 text-center" style="background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.06);">
+        <p class="text-4xl font-black text-brand-400">27</p>
+        <p class="text-xs mt-1 uppercase tracking-wider" style="color:rgba(255,255,255,0.4);">Approvals</p>
+      </div>
+      <div class="rounded-2xl p-5 text-center" style="background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.06);">
+        <p class="text-4xl font-black text-brand-400">166</p>
+        <p class="text-xs mt-1 uppercase tracking-wider" style="color:rgba(255,255,255,0.4);">Calendar Events</p>
+      </div>
+      <div class="rounded-2xl p-5 text-center" style="background:rgba(168,85,247,0.08);border:1px solid rgba(168,85,247,0.15);">
+        <p class="text-4xl font-black text-purple-400">13</p>
+        <p class="text-xs mt-1 uppercase tracking-wider" style="color:rgba(255,255,255,0.4);">AI Agents</p>
+      </div>
+      <div class="rounded-2xl p-5 text-center" style="background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.06);">
+        <p class="text-4xl font-black text-brand-400">56</p>
+        <p class="text-xs mt-1 uppercase tracking-wider" style="color:rgba(255,255,255,0.4);">Integration Edges</p>
+      </div>
+      <div class="rounded-2xl p-5 text-center" style="background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.06);">
+        <p class="text-4xl font-black text-green-400">5</p>
+        <p class="text-xs mt-1 uppercase tracking-wider" style="color:rgba(255,255,255,0.4);">Release Stages</p>
+      </div>
+      <div class="rounded-2xl p-5 text-center" style="background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.06);">
+        <p class="text-4xl font-black text-green-400">1</p>
+        <p class="text-xs mt-1 uppercase tracking-wider" style="color:rgba(255,255,255,0.4);">Command Center</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- SLIDE 5: CORE FEATURES -->
+<div class="slide" data-slide="4">
+  <div class="max-w-5xl w-full">
+    <div class="flex items-center gap-3 mb-6">
+      <div class="w-10 h-10 rounded-xl bg-brand-600/20 flex items-center justify-center"><i data-lucide="layers" style="width:20px;height:20px;color:#2563eb;"></i></div>
+      <span class="tag bg-brand-600/20 text-brand-400">CORE FEATURES</span>
+    </div>
+    <h2 class="text-3xl md:text-4xl font-bold tracking-tight mb-8">Verified Numbers, Real Examples</h2>
+    <div class="space-y-1 text-sm">
+      <div class="feature-row">
+        <span class="font-semibold text-white">Releases</span>
+        <span class="text-brand-400 font-bold text-center">80</span>
+        <span style="color:rgba(255,255,255,0.5);">REL-0001 Kyriba UI Tweak v4.5 — Blocked, 75% readiness</span>
+      </div>
+      <div class="feature-row">
+        <span class="font-semibold text-white">Env Booking</span>
+        <span class="text-brand-400 font-bold text-center">80/504</span>
+        <span style="color:rgba(255,255,255,0.5);">ENV-0001 — FIN-TEST-01 + FIN-UAT-01, <span class="text-red-400 font-semibold">CONFLICT</span></span>
+      </div>
+      <div class="feature-row">
+        <span class="font-semibold text-white">Conflicts</span>
+        <span class="text-red-400 font-bold text-center">52</span>
+        <span style="color:rgba(255,255,255,0.5);">REL-0001 vs REL-0003 — shared FIN-TEST-01 / FIN-UAT-01</span>
+      </div>
+      <div class="feature-row">
+        <span class="font-semibold text-white">Risks</span>
+        <span class="text-amber-400 font-bold text-center">31</span>
+        <span style="color:rgba(255,255,255,0.5);">RSK-001 — QA lead on leave, score <span class="text-red-400 font-bold">12</span> (13 high/critical)</span>
+      </div>
+      <div class="feature-row">
+        <span class="font-semibold text-white">Drift</span>
+        <span class="text-amber-400 font-bold text-center">7</span>
+        <span style="color:rgba(255,255,255,0.5);">DFT-001 — Oracle 18c UAT vs 19c Prod (AVEVA)</span>
+      </div>
+      <div class="feature-row">
+        <span class="font-semibold text-white">Approvals</span>
+        <span class="text-brand-400 font-bold text-center">27</span>
+        <span style="color:rgba(255,255,255,0.5);">APR-0002 — Security Review Pending for REL-0001</span>
+      </div>
+      <div class="feature-row">
+        <span class="font-semibold text-white">Dependencies</span>
+        <span class="text-brand-400 font-bold text-center">26</span>
+        <span style="color:rgba(255,255,255,0.5);">DEP-002 — REL-0013 blocked on REL-0012</span>
+      </div>
+      <div class="feature-row">
+        <span class="font-semibold text-white">System Mapping</span>
+        <span class="text-purple-400 font-bold text-center">56/8</span>
+        <span style="color:rgba(255,255,255,0.5);">56 edges, 8 depts — Finance ↔ CRM integration graph</span>
+      </div>
+      <div class="feature-row">
+        <span class="font-semibold text-white">AI Agents</span>
+        <span class="text-purple-400 font-bold text-center">13</span>
+        <span style="color:rgba(255,255,255,0.5);">Risk + Comms live on REL-0001 detail</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- SLIDE 6: AI AGENTS -->
+<div class="slide" data-slide="5">
+  <div class="max-w-5xl w-full">
+    <div class="flex items-center gap-3 mb-6">
+      <div class="w-10 h-10 rounded-xl bg-purple-500/15 flex items-center justify-center"><i data-lucide="bot" style="width:20px;height:20px;color:#a855f7;"></i></div>
+      <span class="tag bg-purple-500/15 text-purple-400">AI AGENTS</span>
+    </div>
+    <h2 class="text-3xl md:text-4xl font-bold tracking-tight mb-3">13 Agents, 3 Tiers of Readiness</h2>
+    <p class="text-base mb-8" style="color:rgba(255,255,255,0.45);max-width:600px;">Demo-ready on real database data — no mocks, no faking.</p>
+    
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-5 mb-6">
+      <div class="agent-card live">
+        <div class="flex items-center gap-2 mb-3">
+          <span class="w-2.5 h-2.5 rounded-full bg-green-500 animate-pulse"></span>
+          <span class="text-xs font-bold uppercase tracking-wider text-green-400">Live in UI</span>
+        </div>
+        <p class="font-semibold text-white mb-1">Conversation Agent</p>
+        <p class="text-xs" style="color:rgba(255,255,255,0.5);">Global chat + Morning Inbox briefing</p>
+      </div>
+      <div class="agent-card live">
+        <div class="flex items-center gap-2 mb-3">
+          <span class="w-2.5 h-2.5 rounded-full bg-green-500 animate-pulse"></span>
+          <span class="text-xs font-bold uppercase tracking-wider text-green-400">Live in UI</span>
+        </div>
+        <p class="font-semibold text-white mb-1">Risk Agent</p>
+        <p class="text-xs" style="color:rgba(255,255,255,0.5);">DB release command center</p>
+      </div>
+      <div class="agent-card live">
+        <div class="flex items-center gap-2 mb-3">
+          <span class="w-2.5 h-2.5 rounded-full bg-green-500 animate-pulse"></span>
+          <span class="text-xs font-bold uppercase tracking-wider text-green-400">Live in UI</span>
+        </div>
+        <p class="font-semibold text-white mb-1">Comms Agent</p>
+        <p class="text-xs" style="color:rgba(255,255,255,0.5);">DB release detail</p>
+      </div>
+    </div>
+    
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-5 mb-6">
+      <div class="agent-card">
+        <div class="flex items-center gap-2 mb-3">
+          <span class="w-2.5 h-2.5 rounded-full bg-amber-500"></span>
+          <span class="text-xs font-bold uppercase tracking-wider text-amber-400">API works, UI synthetic</span>
+        </div>
+        <p class="text-xs leading-relaxed" style="color:rgba(255,255,255,0.55);">Ticket · Build · Approval · Dependency · CAB · Deploy · Security · SLO · Runbook — accessible via Agents gallery</p>
+      </div>
+      <div class="agent-card">
+        <div class="flex items-center gap-2 mb-3">
+          <span class="w-2.5 h-2.5 rounded-full" style="background:rgba(255,255,255,0.25);"></span>
+          <span class="text-xs font-bold uppercase tracking-wider" style="color:rgba(255,255,255,0.35);">API only, no live UI</span>
+        </div>
+        <p class="text-xs leading-relaxed" style="color:rgba(255,255,255,0.55);">Summary Agent — returns data via API, no front-end trigger yet</p>
+      </div>
+    </div>
+    
+    <div class="rounded-xl p-4 flex items-center gap-3" style="background:rgba(37,99,235,0.08);border:1px solid rgba(37,99,235,0.2);">
+      <i data-lucide="database" style="width:18px;height:18px;color:#2563eb;flex-shrink:0;"></i>
+      <p class="text-sm" style="color:rgba(255,255,255,0.6);">All live agents query <span class="text-white font-semibold">real database records</span> — 80 releases, 31 risks, 27 approvals, etc.</p>
+    </div>
+  </div>
+</div>
+
+<!-- SLIDE 7: REAL VS ROADMAP -->
+<div class="slide" data-slide="6">
+  <div class="max-w-5xl w-full">
+    <div class="flex items-center gap-3 mb-8">
+      <div class="w-10 h-10 rounded-xl bg-green-500/15 flex items-center justify-center"><i data-lucide="map" style="width:20px;height:20px;color:#22c55e;"></i></div>
+      <span class="tag bg-green-500/15 text-green-400">REAL vs ROADMAP</span>
+    </div>
+    <h2 class="text-3xl md:text-4xl font-bold tracking-tight mb-10">What's Shipped vs What's Next</h2>
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-8">
+      <div>
+        <p class="text-sm font-bold uppercase tracking-wider text-green-400 mb-4 flex items-center gap-2"><span class="w-3 h-3 rounded bg-green-500"></span> Shipped & Working</p>
+        <ul class="roadmap-done">
+          <li>Inbox (Morning Briefing)</li>
+          <li>Dashboard</li>
+          <li>Releases (80 tracked)</li>
+          <li>Calendar (166 events)</li>
+          <li>Environment Booking (80/504)</li>
+          <li>Dependencies (26 mapped)</li>
+          <li>Conflicts (52 signals)</li>
+          <li>Risks (31 scored, heat map)</li>
+          <li>Drifts (7 detected)</li>
+          <li>Approvals (27 in workflow)</li>
+          <li>Leaves Management</li>
+          <li>System Mapping (56 edges)</li>
+          <li>Environments (504 listed)</li>
+          <li>Admin Panel</li>
+          <li>Chat (Conversation Agent)</li>
+        </ul>
+      </div>
+      <div>
+        <p class="text-sm font-bold uppercase tracking-wider mb-4 flex items-center gap-2" style="color:rgba(255,255,255,0.35);"><span class="w-3 h-3 rounded border-2 border-dashed" style="border-color:rgba(255,255,255,0.25);"></span> Synthetic / Roadmap</p>
+        <ul class="roadmap-later">
+          <li>Executive Dashboard</li>
+          <li>Release Compare</li>
+          <li>Insights & Analytics</li>
+          <li>Knowledge Graph</li>
+          <li>Agents Gallery Findings UI</li>
+          <li>History & Audit Trail</li>
+          <li>Connectors Page UI</li>
+          <li>Go/No-Go Decision on releases</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- SLIDE 8: CLOSING -->
+<div class="slide" data-slide="7">
+  <div class="text-center max-w-3xl">
+    <img src="https://z-cdn-media.chatglm.cn/files/25293b8d-9a4a-4896-9ddd-a0a3accc027c.png?auth_key=1882591019-7c323f7d63ec429586a497a89101f684-0-a08106f5884d933230a96d7b9231735c" alt="Sentinel Logo" class="mx-auto mb-8" style="height:80px;filter:drop-shadow(0 0 20px rgba(37,99,235,0.3));">
+    <h2 class="text-4xl md:text-6xl font-black tracking-tight mb-6" style="background:linear-gradient(to right,#ffffff,#93c5fd);-webkit-background-clip:text;-webkit-text-fill-color:transparent;">
+      One Command Center.<br>Zero Spreadsheets.
+    </h2>
+    <p class="text-lg md:text-xl leading-relaxed mb-10" style="color:rgba(255,255,255,0.5);max-width:560px;margin-left:auto;margin-right:auto;">
+      Stop chasing Slack threads. Start shipping with confidence.
+    </p>
+    <div class="flex flex-wrap justify-center gap-6 text-center">
+      <div>
+        <p class="text-3xl font-black text-brand-400">80</p>
+        <p class="text-xs uppercase tracking-wider mt-1" style="color:rgba(255,255,255,0.35);">Releases Managed</p>
+      </div>
+      <div style="width:1px;background:rgba(255,255,255,0.08);"></div>
+      <div>
+        <p class="text-3xl font-black text-purple-400">13</p>
+        <p class="text-xs uppercase tracking-wider mt-1" style="color:rgba(255,255,255,0.35);">AI Agents</p>
+      </div>
+      <div style="width:1px;background:rgba(255,255,255,0.08);"></div>
+      <div>
+        <p class="text-3xl font-black text-green-400">15</p>
+        <p class="text-xs uppercase tracking-wider mt-1" style="color:rgba(255,255,255,0.35);">Pages Shipped</p>
+      </div>
+      <div style="width:1px;background:rgba(255,255,255,0.08);"></div>
+      <div>
+        <p class="text-3xl font-black text-amber-400">0</p>
+        <p class="text-xs uppercase tracking-wider mt-1" style="color:rgba(255,255,255,0.35);">Spreadsheets Needed</p>
+      </div>
+    </div>
+    <div class="mt-12 flex items-center justify-center gap-2" style="color:rgba(255,255,255,0.2);">
+      <i data-lucide="shield" style="width:16px;height:16px;"></i>
+      <span class="text-sm font-medium tracking-wider uppercase">Sentinel — Plan · Coordinate · Deploy · Succeed</span>
+    </div>
+  </div>
+</div>
+
+<script>
+  const slides = document.querySelectorAll('.slide');
+  const totalSlides = slides.length;
+  let current = 0;
+  let isAnimating = false;
+
+  const dotsContainer = document.getElementById('dots');
+  for (let i = 0; i < totalSlides; i++) {
+    const dot = document.createElement('div');
+    dot.className = 'dot' + (i === 0 ? ' active' : '');
+    dot.onclick = () => goToSlide(i);
+    dotsContainer.appendChild(dot);
+  }
+
+  function updateSlideNum() {
+    document.getElementById('slideNum').textContent = String(current + 1).padStart(2, '0') + ' / ' + String(totalSlides).padStart(2, '0');
+  }
+
+  function goToSlide(index) {
+    if (index === current || isAnimating || index < 0 || index >= totalSlides) return;
+    isAnimating = true;
+
+    const direction = index > current ? 1 : -1;
+    const oldSlide = slides[current];
+    const newSlide = slides[index];
+
+    oldSlide.classList.remove('active');
+    oldSlide.style.transform = direction > 0 ? 'translateX(-60px)' : 'translateX(60px)';
+    oldSlide.style.opacity = '0';
+
+    newSlide.style.transition = 'none';
+    newSlide.style.transform = direction > 0 ? 'translateX(60px)' : 'translateX(-60px)';
+    newSlide.style.opacity = '0';
+
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        newSlide.style.transition = '';
+        newSlide.classList.add('active');
+        newSlide.style.transform = '';
+        newSlide.style.opacity = '';
+      });
+    });
+
+    document.querySelectorAll('.dot').forEach((d, i) => d.classList.toggle('active', i === index));
+    current = index;
+    updateSlideNum();
+
+    setTimeout(() => {
+      oldSlide.style.transform = '';
+      oldSlide.style.opacity = '';
+      isAnimating = false;
+    }, 500);
+  }
+
+  function changeSlide(dir) {
+    goToSlide(current + dir);
+  }
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown' || e.key === ' ') { e.preventDefault(); changeSlide(1); }
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') { e.preventDefault(); changeSlide(-1); }
+    if (e.key === 'Home') { e.preventDefault(); goToSlide(0); }
+    if (e.key === 'End') { e.preventDefault(); goToSlide(totalSlides - 1); }
+  });
+
+  let touchStartX = 0;
+  document.addEventListener('touchstart', (e) => { touchStartX = e.touches[0].clientX; });
+  document.addEventListener('touchend', (e) => {
+    const diff = touchStartX - e.changedTouches[0].clientX;
+    if (Math.abs(diff) > 60) changeSlide(diff > 0 ? 1 : -1);
+  });
+
+  lucide.createIcons();
+  updateSlideNum();
+</script>
+</body>
+</html>
